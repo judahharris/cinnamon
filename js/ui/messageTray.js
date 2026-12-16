@@ -427,13 +427,12 @@ var Notification = class Notification {
                 content.add(this._bodyUrlHighlighter.actor);
             }
             this._bodyUrlHighlighter.setMarkup(text, allowMarkup);
-        } else {
-            if (this._scrollArea) {
-                this._scrollArea.destroy()
-                this._scrollArea = null;
-                this._bodyUrlHighlighter.destroy()
-                this._bodyUrlHighlighter = null;
-            }
+        } else if (this._scrollArea) {
+            this._scrollArea.destroy();
+            this._scrollArea = null;
+            this._bodyUrlHighlighter = null;
+            this._bodyExpandEnabled = false;
+            this._table.set_style(null);
         }
         this._updateLayout();
     }
@@ -460,12 +459,14 @@ var Notification = class Notification {
     }
 
     setBodyExpand(enabled, updateLayout = true) {
+        if (!this._scrollArea)
+            return;
+
         this._bodyExpandEnabled = enabled;
-        if (this._scrollArea) {
-            this._scrollArea.vscrollbar_policy = enabled ?  St.PolicyType.NEVER : St.PolicyType.AUTOMATIC;
-            this._scrollArea.enable_mouse_scrolling = !enabled;
-            this._table.set_style(`max-height: ${enabled ? 'none' : '40em'};`);
-        }
+        this._scrollArea.vscrollbar_policy = enabled ? St.PolicyType.NEVER : St.PolicyType.AUTOMATIC;
+        this._scrollArea.enable_mouse_scrolling = !enabled;
+        this._table.set_style(enabled ? null : 'max-height: 40em;');
+
         if (updateLayout) {
             this._updateLayout();
         }
@@ -959,6 +960,8 @@ MessageTray.prototype = {
         this._notification = this._notificationQueue.shift();
         if (this._notification.actor._parent_container) {
             this._notification.actor._parent_container.remove_actor(this._notification.actor);
+            // A replacement banner can reuse the body previously expanded in history.
+            this._notification.setBodyExpand(false);
         }
 
         this._notificationBin.child = this._notification.actor;
@@ -1113,6 +1116,10 @@ MessageTray.prototype = {
         this._notificationBin.child = null;
         let notification = this._notification;
         if (extensionsHandlingNotifications > 0 && !this._notificationRemoved) {
+            // The applet scrolls the whole list, even if its menu is already open.
+            if (!notification._destroyed)
+                notification.setBodyExpand(true);
+
             this.emit('notify-applet-update', notification);
         } else {
             if (notification.isTransient)
